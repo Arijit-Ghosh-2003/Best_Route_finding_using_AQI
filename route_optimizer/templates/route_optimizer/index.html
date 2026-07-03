@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Kolkata AQI Route Optimizer — A* Search</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css"/>
+<style>
+:root{
+  --bg:#f7f6f2;--surface:#fff;--border:#d4d1ca;--text:#28251d;--muted:#7a7974;
+  --primary:#01696f;--primary-h:#0c4e54;--error:#a12c7b;
+  --radius:.5rem;--font:'Segoe UI',system-ui,sans-serif
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:var(--font);color:var(--text);background:var(--bg);font-size:16px}
+#app{display:grid;grid-template-rows:54px 1fr;height:100vh}
+nav{background:var(--surface);border-bottom:1px solid var(--border);
+    display:flex;align-items:center;gap:.75rem;padding:0 1.25rem}
+.brand{font-weight:700;font-size:1rem}
+.algo-badge{margin-left:auto;background:var(--primary);color:#fff;
+    padding:3px 10px;border-radius:99px;font-size:.72rem;font-weight:600}
+#main{display:grid;grid-template-columns:350px 1fr;overflow:hidden}
+#sidebar{overflow-y:auto;padding:1.1rem;background:var(--surface);
+    border-right:1px solid var(--border);display:flex;flex-direction:column;gap:.9rem}
+#map{z-index:0}
+.sec{font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+    color:var(--muted);margin-bottom:.4rem}
+.fg{display:flex;flex-direction:column;gap:.28rem}
+label{font-size:.83rem;font-weight:600}
+.search-wrap{position:relative}
+.search-wrap input{
+    width:100%;border:1.5px solid var(--border);border-radius:var(--radius);
+    padding:.52rem .7rem .52rem 2.1rem;font-size:.85rem;background:var(--bg);
+    transition:border-color .15s}
+.search-wrap input:focus{outline:none;border-color:var(--primary)}
+.search-icon{position:absolute;left:.6rem;top:50%;transform:translateY(-50%);
+    color:var(--muted);pointer-events:none;font-size:.9rem}
+.suggestions{position:absolute;top:100%;left:0;right:0;background:#fff;
+    border:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);
+    box-shadow:0 4px 16px #0001;z-index:9999;max-height:180px;overflow-y:auto;display:none}
+.suggestions.open{display:block}
+.sug-item{padding:.5rem .75rem;font-size:.82rem;cursor:pointer;border-bottom:1px solid #f0eeec}
+.sug-item:hover{background:#f3f0ec}
+.sug-item:last-child{border-bottom:none}
+.coord-badge{font-size:.72rem;color:var(--primary);background:#e6f0f0;
+    padding:2px 8px;border-radius:99px;margin-top:.2rem;display:none}
+.coord-badge.on{display:inline-block}
+select{border:1.5px solid var(--border);border-radius:var(--radius);
+    padding:.48rem .7rem;font-size:.83rem;width:100%;background:var(--bg)}
+select:focus{outline:none;border-color:var(--primary)}
+.btn{display:flex;align-items:center;justify-content:center;gap:.4rem;
+    padding:.58rem .9rem;border-radius:var(--radius);font-size:.83rem;font-weight:600;
+    cursor:pointer;border:none;transition:background .16s}
+.btn-p{background:var(--primary);color:#fff}
+.btn-p:hover{background:var(--primary-h)}
+.btn-s{background:var(--bg);border:1.5px solid var(--border)}
+.btn-s:hover{background:#edede9}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+#result{background:var(--bg);border-radius:var(--radius);border:1px solid var(--border);
+    padding:.9rem;display:none;flex-direction:column;gap:.55rem}
+#result.on{display:flex}
+.rr{display:flex;justify-content:space-between;align-items:center;font-size:.83rem}
+.rv{font-weight:700}
+.pill{padding:2px 9px;border-radius:99px;font-size:.72rem;font-weight:700;color:#fff}
+.g{background:#437a22}.m{background:#d19900}.u{background:#964219}
+.uh{background:#a12c7b}.vu{background:#7a39bb}.hz{background:#8b0000}
+#loader{display:none;text-align:center;color:var(--muted);font-size:.8rem;padding:.4rem}
+#loader.on{display:block}
+.sp{width:15px;height:15px;border:2px solid var(--border);border-top-color:var(--primary);
+    border-radius:50%;animation:spin .7s linear infinite;display:inline-block;
+    vertical-align:middle;margin-right:.3rem}
+@keyframes spin{to{transform:rotate(360deg)}}
+#err{display:none;background:#fdf0f5;border:1px solid var(--error);color:var(--error);
+    border-radius:var(--radius);padding:.5rem .7rem;font-size:.78rem}
+#err.on{display:block}
+.legend{font-size:.72rem;color:var(--muted);line-height:1.8}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+#tip{font-size:.74rem;color:var(--muted);background:#f3f0ec;border-radius:var(--radius);
+    padding:.55rem .7rem;line-height:1.55}
+.swap-btn{align-self:center;background:none;border:1.5px solid var(--border);
+    border-radius:50%;width:30px;height:30px;cursor:pointer;font-size:1rem;
+    display:flex;align-items:center;justify-content:center;color:var(--muted);
+    transition:all .15s;flex-shrink:0}
+.swap-btn:hover{border-color:var(--primary);color:var(--primary);background:#e6f0f0}
+.od-row{display:flex;gap:.5rem;align-items:flex-start}
+.od-row .fg{flex:1}
+@media(max-width:680px){
+  #main{grid-template-columns:1fr;grid-template-rows:auto 55vh}
+  #sidebar{max-height:45vh}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<nav>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#01696f" stroke-width="2.2">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M12 2v4M12 18v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M2 12h4M18 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
+  </svg>
+  <span class="brand">Kolkata AQI Route Optimizer</span>
+  <span class="algo-badge">A&#x2605; Heuristic Search</span>
+</nav>
+
+<div id="main">
+  <div id="sidebar">
+
+    <!-- Origin -->
+    <div>
+      <div class="sec">Origin</div>
+      <div class="fg">
+        <label for="sa">From</label>
+        <div class="search-wrap">
+          <span class="search-icon">📍</span>
+          <input id="sa" type="text" placeholder="e.g. Howrah Bridge, Kolkata"
+                 autocomplete="off" oninput="suggest('sa','sl','sg','sc')" />
+          <div class="suggestions" id="sa-sug"></div>
+        </div>
+        <span class="coord-badge" id="sc"></span>
+      </div>
+    </div>
+
+    <!-- Swap button -->
+    <div style="display:flex;justify-content:center;margin:-0.3rem 0">
+      <button class="swap-btn" onclick="swapPlaces()" title="Swap origin & destination">⇅</button>
+    </div>
+
+    <!-- Destination -->
+    <div>
+      <div class="sec">Destination</div>
+      <div class="fg">
+        <label for="ea">To</label>
+        <div class="search-wrap">
+          <span class="search-icon">🏁</span>
+          <input id="ea" type="text" placeholder="e.g. Victoria Memorial, Kolkata"
+                 autocomplete="off" oninput="suggest('ea','el','eg','ec')" />
+          <div class="suggestions" id="ea-sug"></div>
+        </div>
+        <span class="coord-badge" id="ec"></span>
+      </div>
+    </div>
+
+    <!-- Priority -->
+    <div>
+      <div class="sec">Route Priority</div>
+      <select id="pri">
+        <option value="balanced">🌿 Balanced (Distance + AQI)</option>
+        <option value="shortest">⚡ Shortest Distance</option>
+        <option value="cleanest">💨 Cleanest Air</option>
+        <option value="pm25">🔬 Avoid PM2.5</option>
+        <option value="pm10">🌫️ Avoid PM10</option>
+        <option value="co">☁️ Avoid CO</option>
+        <option value="o3">🌤️ Avoid O3</option>
+        <option value="so2">⚗️ Avoid SO2</option>
+      </select>
+    </div>
+
+    <!-- Buttons -->
+    <div class="row2">
+      <button class="btn btn-p" id="bf" onclick="findRoute()">🗺️ Find Route</button>
+      <button class="btn btn-s" id="bc" onclick="compareAll()">⚖️ Compare All</button>
+    </div>
+
+    <!-- Loader & Error -->
+    <div id="loader"><span class="sp"></span>Running A* search…</div>
+    <div id="err"></div>
+
+    <!-- Result card -->
+    <div id="result">
+      <div class="sec" style="margin:0">Route Result</div>
+      <div class="rr"><span>From → To</span><span class="rv" id="rroute" style="font-size:.75rem;max-width:170px;text-align:right">—</span></div>
+      <div class="rr"><span>Distance</span><span class="rv" id="rd">—</span></div>
+      <div class="rr"><span>Duration</span><span class="rv" id="rdu">—</span></div>
+      <div class="rr"><span>Avg AQI</span><span id="ra"><span class="pill g">—</span></span></div>
+      <div class="rr"><span>A* Score</span><span class="rv" id="rs">—</span></div>
+      <div class="rr"><span>Priority</span><span class="rv" id="rp">—</span></div>
+    </div>
+
+    <!-- Legend -->
+    <div>
+      <div class="sec">AQI Legend</div>
+      <div class="legend">
+        <div><span class="dot" style="background:#437a22"></span>0–50 Good</div>
+        <div><span class="dot" style="background:#d19900"></span>51–100 Moderate</div>
+        <div><span class="dot" style="background:#964219"></span>101–150 Unhealthy (Sensitive)</div>
+        <div><span class="dot" style="background:#a12c7b"></span>151–200 Unhealthy</div>
+        <div><span class="dot" style="background:#7a39bb"></span>201–300 Very Unhealthy</div>
+        <div><span class="dot" style="background:#8b0000"></span>301+ Hazardous</div>
+      </div>
+    </div>
+
+    <div id="tip">💡 Type any Kolkata landmark, area or address. A* finds the optimal AQI-aware route using <b>f(n) = g(n) + h(n)</b>.</div>
+
+  </div><!-- /sidebar -->
+
+  <div id="map"></div>
+</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Map setup ──────────────────────────────────────────────────────────────
+const map = L.map('map').setView([22.5726, 88.3639], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {attribution:'© OpenStreetMap', maxZoom:19}).addTo(map);
+
+let sm=null, em=null, rl=null, aqiLayers=[];
+let startCoords=null, endCoords=null;
+
+// ── Marker helpers ──────────────────────────────────────────────────────────
+const mkIcon = (color, emoji) => L.divIcon({
+  html:`<div style="background:${color};width:34px;height:34px;border-radius:50%;
+    border:3px solid #fff;box-shadow:0 2px 8px #0004;display:flex;align-items:center;
+    justify-content:center;font-size:16px">${emoji}</div>`,
+  iconSize:[34,34], iconAnchor:[17,17], className:''
+});
+
+function placeMarker(lat, lng, type) {
+  if(type==='start'){
+    if(sm) map.removeLayer(sm);
+    sm = L.marker([lat,lng],{icon:mkIcon('#01696f','🚦')})
+          .addTo(map).bindPopup('Origin').openPopup();
+  } else {
+    if(em) map.removeLayer(em);
+    em = L.marker([lat,lng],{icon:mkIcon('#a12c7b','🏁')})
+          .addTo(map).bindPopup('Destination').openPopup();
+  }
+}
+
+// ── Geocode via Nominatim (free, no key needed for suggestions) ─────────────
+let sugTimers = {};
+async function suggest(inputId, latId, lngId, badgeId) {
+  clearTimeout(sugTimers[inputId]);
+  const q = document.getElementById(inputId).value.trim();
+  const sugBox = document.getElementById(inputId+'-sug');
+  if(q.length < 3){ sugBox.classList.remove('open'); return; }
+
+  sugTimers[inputId] = setTimeout(async ()=>{
+    try{
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' Kolkata West Bengal India')}&format=json&limit=5&countrycodes=in`;
+      const res = await fetch(url, {headers:{'Accept-Language':'en'}});
+      const data = await res.json();
+      sugBox.innerHTML = '';
+      if(!data.length){
+        sugBox.innerHTML='<div class="sug-item" style="color:#999">No results found</div>';
+        sugBox.classList.add('open'); return;
+      }
+      data.forEach(item=>{
+        const div = document.createElement('div');
+        div.className = 'sug-item';
+        div.textContent = item.display_name.split(',').slice(0,3).join(', ');
+        div.onclick = ()=>{
+          document.getElementById(inputId).value = div.textContent;
+          const lat = parseFloat(item.lat), lng = parseFloat(item.lon);
+          const badge = document.getElementById(badgeId);
+          badge.textContent = `📍 ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+          badge.classList.add('on');
+          if(inputId==='sa'){
+            startCoords={lat,lng};
+            placeMarker(lat,lng,'start');
+            map.setView([lat,lng],14);
+          } else {
+            endCoords={lat,lng};
+            placeMarker(lat,lng,'end');
+            if(startCoords) map.fitBounds([[startCoords.lat,startCoords.lng],[lat,lng]],{padding:[40,40]});
+          }
+          sugBox.classList.remove('open');
+        };
+        sugBox.appendChild(div);
+      });
+      sugBox.classList.add('open');
+    } catch(e){ console.error(e); }
+  }, 350);
+}
+
+// Close suggestions when clicking outside
+document.addEventListener('click', e=>{
+  document.querySelectorAll('.suggestions').forEach(s=>{
+    if(!s.parentElement.contains(e.target)) s.classList.remove('open');
+  });
+});
+
+// ── Swap origin & destination ───────────────────────────────────────────────
+function swapPlaces(){
+  const sa=document.getElementById('sa'), ea=document.getElementById('ea');
+  const sc=document.getElementById('sc'), ec=document.getElementById('ec');
+  [sa.value, ea.value] = [ea.value, sa.value];
+  [sc.textContent, ec.textContent] = [ec.textContent, sc.textContent];
+  const scOn=sc.classList.contains('on'), ecOn=ec.classList.contains('on');
+  sc.classList.toggle('on', ecOn); ec.classList.toggle('on', scOn);
+  [startCoords, endCoords] = [endCoords, startCoords];
+  if(startCoords) placeMarker(startCoords.lat, startCoords.lng, 'start');
+  if(endCoords)   placeMarker(endCoords.lat,   endCoords.lng,   'end');
+}
+
+// ── AQI helpers ────────────────────────────────────────────────────────────
+function aqiClass(v){
+  if(v<=50)return'g';if(v<=100)return'm';if(v<=150)return'u';
+  if(v<=200)return'uh';if(v<=300)return'vu';return'hz';
+}
+function aqiColor(v){
+  if(v<=50)return'#437a22';if(v<=100)return'#d19900';if(v<=150)return'#964219';
+  if(v<=200)return'#a12c7b';if(v<=300)return'#7a39bb';return'#8b0000';
+}
+
+// ── UI helpers ─────────────────────────────────────────────────────────────
+function showLoader(v){
+  document.getElementById('loader').classList.toggle('on',v);
+  document.getElementById('bf').disabled=v;
+  document.getElementById('bc').disabled=v;
+}
+function showErr(m){
+  const e=document.getElementById('err');
+  e.textContent=m; e.classList.toggle('on',!!m);
+}
+function showResult(d){
+  document.getElementById('result').classList.add('on');
+  const from=document.getElementById('sa').value.split(',')[0];
+  const to=document.getElementById('ea').value.split(',')[0];
+  document.getElementById('rroute').textContent=`${from} → ${to}`;
+  document.getElementById('rd').textContent=d.distance+' km';
+  document.getElementById('rdu').textContent=d.duration+' min';
+  document.getElementById('rs').textContent=d.astar_score;
+  document.getElementById('rp').textContent=d.priority;
+  document.getElementById('ra').innerHTML=
+    `<span class="pill ${aqiClass(d.average_aqi)}">${d.average_aqi}</span>`;
+}
+function drawRoute(d){
+  if(rl) map.removeLayer(rl);
+  aqiLayers.forEach(l=>map.removeLayer(l)); aqiLayers=[];
+  const coords = d.geometry.coordinates.map(c=>[c[1],c[0]]);
+  rl = L.polyline(coords,{color:'#01696f',weight:5,opacity:.88}).addTo(map);
+  map.fitBounds(rl.getBounds(),{padding:[40,40]});
+  (d.aqi_data||[]).forEach(pt=>{
+    if(!pt||!pt.lat) return;
+    const dot = L.circleMarker([pt.lat,pt.lng],{
+      radius:8, color:'#fff', weight:2,
+      fillColor:aqiColor(pt.aqi||100), fillOpacity:.92
+    }).bindPopup(
+      `<b>AQI: ${pt.aqi}</b><br/>
+       PM2.5: ${pt.pm25??'—'} | PM10: ${pt.pm10??'—'}<br/>
+       CO: ${pt.co??'—'} | O3: ${pt.o3??'—'} | SO2: ${pt.so2??'—'}`
+    ).addTo(map);
+    aqiLayers.push(dot);
+  });
+}
+function csrfToken(){
+  let v=null;
+  document.cookie.split(';').forEach(c=>{
+    const[k,val]=c.trim().split('=');
+    if(k==='csrftoken') v=decodeURIComponent(val);
+  });
+  return v;
+}
+
+// ── Find Route ─────────────────────────────────────────────────────────────
+async function findRoute(){
+  showErr('');
+  if(!startCoords){ showErr('Please select an origin from the suggestions.'); return; }
+  if(!endCoords){   showErr('Please select a destination from the suggestions.'); return; }
+  const pri = document.getElementById('pri').value;
+  showLoader(true);
+  try{
+    const r = await fetch('/api/find-route/', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-CSRFToken':csrfToken()},
+      body: JSON.stringify({
+        start_lat:startCoords.lat, start_lng:startCoords.lng,
+        end_lat:endCoords.lat,     end_lng:endCoords.lng,
+        priority:pri
+      })
+    });
+    const d = await r.json();
+    if(!d.success){ showErr(d.error||'Could not find route.'); return; }
+    showResult(d); drawRoute(d);
+  } catch(e){ showErr('Network error: '+e.message); }
+  finally{ showLoader(false); }
+}
+
+// ── Compare All ────────────────────────────────────────────────────────────
+async function compareAll(){
+  showErr('');
+  if(!startCoords||!endCoords){
+    showErr('Set both origin and destination first.'); return;
+  }
+  showLoader(true);
+  try{
+    const r = await fetch('/api/compare-routes/', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-CSRFToken':csrfToken()},
+      body: JSON.stringify({
+        start_lat:startCoords.lat, start_lng:startCoords.lng,
+        end_lat:endCoords.lat,     end_lng:endCoords.lng
+      })
+    });
+    const d = await r.json();
+    if(!d.success){ showErr(d.error||'Compare failed.'); return; }
+    let html=`<b style="font-size:.85rem">A* Route Comparison</b>
+      <table style="width:100%;border-collapse:collapse;font-size:.8rem;margin-top:.6rem">
+      <tr style="background:#f0eeec">
+        <th style="padding:6px 5px;text-align:left">Priority</th>
+        <th style="padding:6px 5px">Dist(km)</th>
+        <th style="padding:6px 5px">Duration</th>
+        <th style="padding:6px 5px">AQI</th>
+        <th style="padding:6px 5px">Score</th>
+      </tr>`;
+    for(const[k,v] of Object.entries(d.comparison)){
+      if(!v) continue;
+      const emoji={balanced:'🌿',shortest:'⚡',cleanest:'💨',pm25:'🔬',pm10:'🌫️',co:'☁️',o3:'🌤️',so2:'⚗️'}[k]||'';
+      html+=`<tr style="border-top:1px solid #e8e6e3">
+        <td style="padding:5px;font-weight:600">${emoji} ${k}</td>
+        <td style="text-align:center;padding:5px">${v.distance}</td>
+        <td style="text-align:center;padding:5px">${v.duration} min</td>
+        <td style="text-align:center;padding:5px">
+          <span class="pill ${aqiClass(v.average_aqi)}" style="padding:2px 7px">${v.average_aqi}</span></td>
+        <td style="text-align:center;padding:5px">${v.astar_score}</td>
+      </tr>`;
+    }
+    html+='</table>';
+    L.popup({maxWidth:460}).setLatLng(map.getCenter())
+      .setContent(html).openOn(map);
+  } catch(e){ showErr('Error: '+e.message); }
+  finally{ showLoader(false); }
+}
+</script>
+</body>
+</html>
