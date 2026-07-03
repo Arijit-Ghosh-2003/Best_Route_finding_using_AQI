@@ -141,6 +141,15 @@ select:focus{outline:none;border-color:var(--primary)}
       </div>
     </div>
 
+    <!-- Algorithm -->
+    <div>
+      <div class="sec">Search Algorithm</div>
+      <select id="alg">
+        <option value="astar">⭐ A* Heuristic Search</option>
+        <option value="aco">🐜 Ant Colony Optimization</option>
+      </select>
+    </div>
+
     <!-- Priority -->
     <div>
       <div class="sec">Route Priority</div>
@@ -360,6 +369,7 @@ async function findRoute(){
   if(!startCoords){ showErr('Please select an origin from the suggestions.'); return; }
   if(!endCoords){   showErr('Please select a destination from the suggestions.'); return; }
   const pri = document.getElementById('pri').value;
+  const alg = document.getElementById('alg').value;
   showLoader(true);
   try{
     const r = await fetch('/api/find-route/', {
@@ -368,7 +378,7 @@ async function findRoute(){
       body: JSON.stringify({
         start_lat:startCoords.lat, start_lng:startCoords.lng,
         end_lat:endCoords.lat,     end_lng:endCoords.lng,
-        priority:pri
+        priority:pri, algorithm:alg
       })
     });
     const d = await r.json();
@@ -391,12 +401,13 @@ async function compareAll(){
       headers:{'Content-Type':'application/json','X-CSRFToken':csrfToken()},
       body: JSON.stringify({
         start_lat:startCoords.lat, start_lng:startCoords.lng,
-        end_lat:endCoords.lat,     end_lng:endCoords.lng
+        end_lat:endCoords.lat,     end_lng:endCoords.lng,
+        algorithm:document.getElementById('alg').value
       })
     });
     const d = await r.json();
     if(!d.success){ showErr(d.error||'Compare failed.'); return; }
-    let html=`<b style="font-size:.85rem">A* Route Comparison</b>
+    let html=`<b style="font-size:.85rem">${d.algorithm} — Route Comparison</b>
       <table style="width:100%;border-collapse:collapse;font-size:.8rem;margin-top:.6rem">
       <tr style="background:#f0eeec">
         <th style="padding:6px 5px;text-align:left">Priority</th>

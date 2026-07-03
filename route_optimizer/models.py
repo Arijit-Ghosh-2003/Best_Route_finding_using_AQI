@@ -5,7 +5,9 @@ class Route(models.Model):
         ('cleanest', 'Cleanest Air'), ('pm25', 'Min PM2.5'),
         ('pm10', 'Min PM10'), ('co', 'Min CO'), ('o3', 'Min O3'), ('so2', 'Min SO2'),
     ]
-    ALGORITHM_CHOICES = [('astar', 'A* Heuristic Search'), ('dijkstra', 'Dijkstra (legacy)')]
+    ALGORITHM_CHOICES = [('astar', 'A* Heuristic Search'),
+                         ('aco', 'Ant Colony Optimization'),
+                         ('dijkstra', 'Dijkstra (legacy)')]
     start_lat      = models.FloatField()
     start_lng      = models.FloatField()
     end_lat        = models.FloatField()

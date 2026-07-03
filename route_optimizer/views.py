@@ -4,19 +4,32 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from .services.astar_optimizer import AStarOptimizer
+from .services.aco_optimizer import ACOOptimizer
 from .services.air_quality_service import AirQualityService
 from .services.routing_service import RoutingService
 from .models import Route
 
 logger = logging.getLogger(__name__)
-_optimizer = None
-_aqi_svc   = None
-_routing   = None
+_optimizer     = None
+_aco_optimizer = None
+_aqi_svc       = None
+_routing       = None
 
 def get_optimizer():
     global _optimizer
     if _optimizer is None: _optimizer = AStarOptimizer()
     return _optimizer
+
+def get_aco_optimizer():
+    global _aco_optimizer
+    if _aco_optimizer is None: _aco_optimizer = ACOOptimizer()
+    return _aco_optimizer
+
+def select_optimizer(algorithm):
+    """Pick optimizer + (db_key, display_label) from the requested algorithm."""
+    if algorithm == 'aco':
+        return get_aco_optimizer(), 'aco', 'Ant Colony Optimization'
+    return get_optimizer(), 'astar', 'A* Heuristic Search'
 
 def get_aqi_service():
     global _aqi_svc
@@ -54,8 +67,10 @@ def find_route(request):
         end_lat   = float(data['end_lat'])
         end_lng   = float(data['end_lng'])
         priority  = data.get('priority', 'balanced')
+        algorithm = data.get('algorithm', 'astar')
 
-        result = get_optimizer().find_optimal_route(
+        optimizer, algo_key, algo_label = select_optimizer(algorithm)
+        result = optimizer.find_optimal_route(
             start_lat, start_lng, end_lat, end_lng, priority=priority)
         if not result:
             return JsonResponse({'error': 'Could not find a route. Please check your API keys in .env file.'}, status=400)
@@ -64,7 +79,7 @@ def find_route(request):
             Route.objects.create(
                 start_lat=start_lat, start_lng=start_lng,
                 end_lat=end_lat, end_lng=end_lng,
-                priority=priority, algorithm='astar',
+                priority=priority, algorithm=algo_key,
                 distance=result.get('distance', 0),
                 duration=result.get('duration', 0),
                 average_aqi=result.get('average_aqi', 0),
@@ -74,7 +89,7 @@ def find_route(request):
             logger.warning(f"DB persist failed: {e}")
 
         return JsonResponse({
-            'success': True, 'algorithm': 'A* Heuristic Search',
+            'success': True, 'algorithm': algo_label,
             'priority': priority,
             'distance': round(result['distance'], 3),
             'duration': round(result['duration'], 2),
@@ -101,7 +116,8 @@ def find_route(request):
 def compare_routes(request):
     try:
         data = json.loads(request.body)
-        results = get_optimizer().compare_routes(
+        optimizer, _algo_key, algo_label = select_optimizer(data.get('algorithm', 'astar'))
+        results = optimizer.compare_routes(
             float(data['start_lat']), float(data['start_lng']),
             float(data['end_lat']),   float(data['end_lng']),
         )
@@ -113,7 +129,7 @@ def compare_routes(request):
                 'average_aqi': round(r['average_aqi'], 1),
                 'astar_score': round(r.get('astar_score', 0), 4),
             } if r else None
-        return JsonResponse({'success': True, 'algorithm': 'A*', 'comparison': comparison})
+        return JsonResponse({'success': True, 'algorithm': algo_label, 'comparison': comparison})
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
