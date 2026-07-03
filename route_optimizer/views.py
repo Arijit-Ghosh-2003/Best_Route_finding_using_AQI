@@ -30,7 +30,7 @@ def get_routing():
 
 def index(request):
     return render(request, 'route_optimizer/index.html', {
-        'title': 'Kolkata AQI Route Optimizer — A* Search',
+        'title': 'India AQI Route Optimizer — A* Search',
         'algorithm': 'A* (A-Star) Heuristic Search',
     })
 

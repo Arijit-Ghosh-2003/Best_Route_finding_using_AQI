@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>Kolkata AQI Route Optimizer — A* Search</title>
+<title>India AQI Route Optimizer — A* Search</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css"/>
 <style>
@@ -99,7 +99,7 @@ select:focus{outline:none;border-color:var(--primary)}
     <circle cx="12" cy="12" r="3"/>
     <path d="M12 2v4M12 18v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M2 12h4M18 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
   </svg>
-  <span class="brand">Kolkata AQI Route Optimizer</span>
+  <span class="brand">India AQI Route Optimizer</span>
   <span class="algo-badge">A&#x2605; Heuristic Search</span>
 </nav>
 
@@ -113,7 +113,7 @@ select:focus{outline:none;border-color:var(--primary)}
         <label for="sa">From</label>
         <div class="search-wrap">
           <span class="search-icon">📍</span>
-          <input id="sa" type="text" placeholder="e.g. Howrah Bridge, Kolkata"
+          <input id="sa" type="text" placeholder="e.g. India Gate, Delhi"
                  autocomplete="off" oninput="suggest('sa','sl','sg','sc')" />
           <div class="suggestions" id="sa-sug"></div>
         </div>
@@ -133,7 +133,7 @@ select:focus{outline:none;border-color:var(--primary)}
         <label for="ea">To</label>
         <div class="search-wrap">
           <span class="search-icon">🏁</span>
-          <input id="ea" type="text" placeholder="e.g. Victoria Memorial, Kolkata"
+          <input id="ea" type="text" placeholder="e.g. Connaught Place, Delhi"
                  autocomplete="off" oninput="suggest('ea','el','eg','ec')" />
           <div class="suggestions" id="ea-sug"></div>
         </div>
@@ -190,7 +190,7 @@ select:focus{outline:none;border-color:var(--primary)}
       </div>
     </div>
 
-    <div id="tip">💡 Type any Kolkata landmark, area or address. A* finds the optimal AQI-aware route using <b>f(n) = g(n) + h(n)</b>.</div>
+    <div id="tip">💡 Type any Indian city, landmark or address. A* finds the optimal AQI-aware route using <b>f(n) = g(n) + h(n)</b>.</div>
 
   </div><!-- /sidebar -->
 
@@ -201,7 +201,7 @@ select:focus{outline:none;border-color:var(--primary)}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 // ── Map setup ──────────────────────────────────────────────────────────────
-const map = L.map('map').setView([22.5726, 88.3639], 12);
+const map = L.map('map').setView([22.5937, 78.9629], 5);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   {attribution:'© OpenStreetMap', maxZoom:19}).addTo(map);
 
@@ -238,7 +238,7 @@ async function suggest(inputId, latId, lngId, badgeId) {
 
   sugTimers[inputId] = setTimeout(async ()=>{
     try{
-      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' Kolkata West Bengal India')}&format=json&limit=5&countrycodes=in`;
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=8&countrycodes=in`;
       const res = await fetch(url, {headers:{'Accept-Language':'en'}});
       const data = await res.json();
       sugBox.innerHTML = '';

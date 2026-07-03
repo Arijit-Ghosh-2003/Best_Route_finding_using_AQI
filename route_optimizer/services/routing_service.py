@@ -24,7 +24,7 @@ class RoutingService:
             print(f"Waypoint routing failed: {e}"); return None
     def geocode_address(self, address):
         try:
-            result = self.client.pelias_search(text=address, focus_point=[88.3639, 22.5726])
+            result = self.client.pelias_search(text=address, focus_point=[78.9629, 22.5937])
             if result and result.get('features'):
                 coords = result['features'][0]['geometry']['coordinates']
                 return tuple(coords)
