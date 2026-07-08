@@ -34,6 +34,8 @@ class AStarOptimizer:
         'so2':      {'dist_frac': 0.29, 'max_km': 2.4, 'angle': 68},
     }
     NUM_SAMPLES = 14
+    GRAPH_K = 4        # branching factor: each node links to its next K samples
+    ALGO_KEY = 'astar' # identifies this optimizer's search in results (subclasses override)
 
     def __init__(self):
         self.aqi_service = AirQualityService()
@@ -50,7 +52,7 @@ class AStarOptimizer:
         candidates = [base] + self._fetch_detour_candidates(base, start_lat, start_lng, end_lat, end_lng, priority)
         best, best_cost = None, float('inf')
         for route in candidates:
-            r = self._score_route_with_astar(route, priority, stations, ref_km)
+            r = self._score_route(route, priority, stations, ref_km)
             if r and r['astar_cost'] < best_cost:
                 best_cost, best = r['astar_cost'], r
         return best
@@ -59,6 +61,24 @@ class AStarOptimizer:
         return {p: self.find_optimal_route(slat, slng, elat, elng, priority=p)
                 for p in self.PRIORITY_WEIGHTS}
 
+    def compare_algorithms(self, slat, slng, elat, elng, priority='cleanest'):
+        """Run both search algorithms on the same graph and report path cost and
+        the number of nodes each expands — A* should expand <= Dijkstra."""
+        base = self.routing_service.get_route((slng, slat), (elng, elat))
+        if not base:
+            return None
+        stations = self._get_stations(slat, slng, elat, elng)
+        ref_km = max(self._haversine(slat, slng, elat, elng), 1.0)
+        sampled = self.routing_service.sample_route_points(base['coordinates'], num_samples=self.NUM_SAMPLES)
+        aqi_data = self.aqi_service.aqi_for_points(sampled, stations)
+        graph = self._build_graph(sampled, aqi_data, priority, ref_km)
+        goal = len(sampled) - 1
+        a_path, a_cost, a_exp = self.astar(graph, sampled, 0, goal, priority)
+        d_path, d_cost, d_exp = self.dijkstra(graph, 0, goal)
+        return {'priority': priority, 'nodes': len(sampled),
+                'astar':    {'cost': round(a_cost, 4), 'nodes_expanded': a_exp, 'path': a_path},
+                'dijkstra': {'cost': round(d_cost, 4), 'nodes_expanded': d_exp, 'path': d_path}}
+
     # ── A* core ──────────────────────────────────────────────────────────────
     def astar(self, graph, points, start, goal, priority='balanced'):
         all_nodes = set(graph.keys())
@@ -66,14 +86,14 @@ class AStarOptimizer:
         g_cost = {n: float('inf') for n in all_nodes}
         g_cost[start] = 0.0
         came_from = {n: None for n in all_nodes}
-        closed = set()
+        closed = set(); expanded = 0
         open_heap = [(self._heuristic(points, start, goal, priority), 0.0, start)]
         while open_heap:
             _, g_curr, curr = heapq.heappop(open_heap)
             if curr in closed: continue
-            closed.add(curr)
+            closed.add(curr); expanded += 1
             if curr == goal:
-                return self._reconstruct(came_from, goal, start), g_curr
+                return self._reconstruct(came_from, goal, start), g_curr, expanded
             for nb, w in graph.get(curr, {}).items():
                 if nb in closed: continue
                 tg = g_curr + w
@@ -81,7 +101,32 @@ class AStarOptimizer:
                     g_cost[nb] = tg; came_from[nb] = curr
                     h = self._heuristic(points, nb, goal, priority)
                     heapq.heappush(open_heap, (tg + h, tg, nb))
-        return [start, goal], float('inf')
+        return [start, goal], float('inf'), expanded
+
+    def dijkstra(self, graph, start, goal):
+        # Uniform-cost search — identical to astar() but with heuristic h(n)=0, so
+        # it explores strictly by accumulated edge cost and needs no coordinates.
+        # Optimal like A*, but typically expands more nodes.
+        all_nodes = set(graph.keys())
+        for nbrs in graph.values(): all_nodes.update(nbrs.keys())
+        dist = {n: float('inf') for n in all_nodes}
+        dist[start] = 0.0
+        came_from = {n: None for n in all_nodes}
+        visited = set(); expanded = 0
+        heap = [(0.0, start)]
+        while heap:
+            d_curr, curr = heapq.heappop(heap)
+            if curr in visited: continue
+            visited.add(curr); expanded += 1
+            if curr == goal:
+                return self._reconstruct(came_from, goal, start), d_curr, expanded
+            for nb, w in graph.get(curr, {}).items():
+                if nb in visited: continue
+                nd = d_curr + w
+                if nd < dist.get(nb, float('inf')):
+                    dist[nb] = nd; came_from[nb] = curr
+                    heapq.heappush(heap, (nd, nb))
+        return [start, goal], float('inf'), expanded
 
     def _heuristic(self, points, node, goal, priority):
         if node >= len(points) or goal >= len(points): return 0.0
@@ -98,31 +143,33 @@ class AStarOptimizer:
         return d_w * dist_km + a_w * aqi_norm * ref_km
 
     def _build_graph(self, points, aqi_data, priority, ref_km):
-        # Chain graph: each sampled point connects to the next.  A* therefore
-        # traverses the whole route, so its cost is a faithful, comparable
-        # measure of that route's distance + pollution.
+        # Branching graph: each sampled point links to its next GRAPH_K neighbours,
+        # giving the search real alternatives so A* and Dijkstra can be compared.
+        # Both still return the same optimal path; A* expands fewer nodes.
         n = len(points)
         graph = {i: {} for i in range(n)}
         def aq(i):
             return float(aqi_data[i]['aqi']) if i < len(aqi_data) and aqi_data[i] else 100.0
         for i in range(n - 1):
-            d = self._haversine(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1])
-            graph[i][i + 1] = self._edge_weight(d, aq(i), aq(i + 1), priority, ref_km)
+            for j in range(i + 1, min(i + 1 + self.GRAPH_K, n)):
+                d = self._haversine(points[i][0], points[i][1], points[j][0], points[j][1])
+                graph[i][j] = self._edge_weight(d, aq(i), aq(j), priority, ref_km)
         return graph
 
-    def _score_route_with_astar(self, route, priority, stations, ref_km):
+    def _score_route(self, route, priority, stations, ref_km):
         sampled = self.routing_service.sample_route_points(route['coordinates'], num_samples=self.NUM_SAMPLES)
         if not sampled: return None
         aqi_data = self.aqi_service.aqi_for_points(sampled, stations)
         valid = [d['aqi'] for d in aqi_data if d and d.get('aqi', 0) > 0]
         avg_aqi = float(np.mean(valid)) if valid else 100.0
         graph = self._build_graph(sampled, aqi_data, priority, ref_km)
-        path, cost = self.astar(graph, sampled, 0, len(sampled) - 1, priority)
+        # self.astar is overridden by subclasses (Dijkstra / ACO) to swap the search.
+        path, cost, expanded = self.astar(graph, sampled, 0, len(sampled) - 1, priority)
         return {'distance': route['distance'], 'duration': route['duration'],
                 'average_aqi': avg_aqi, 'aqi_data': aqi_data, 'geometry': route['geometry'],
                 'coordinates': route['coordinates'], 'sampled_points': sampled,
-                'optimal_path_indices': path, 'astar_cost': cost,
-                'astar_score': round(cost, 4), 'priority': priority}
+                'optimal_path_indices': path, 'astar_cost': cost, 'astar_score': round(cost, 4),
+                'algorithm': self.ALGO_KEY, 'nodes_expanded': expanded, 'priority': priority}
 
     def _build_result_for_route(self, route, priority, stations):
         sampled = self.routing_service.sample_route_points(route['coordinates'], num_samples=self.NUM_SAMPLES)
@@ -132,7 +179,8 @@ class AStarOptimizer:
         return {'distance': route['distance'], 'duration': route['duration'], 'average_aqi': avg_aqi,
                 'aqi_data': aqi_data, 'geometry': route['geometry'], 'coordinates': route['coordinates'],
                 'sampled_points': sampled, 'optimal_path_indices': list(range(len(sampled))),
-                'astar_cost': route['distance'], 'astar_score': round(route['distance'], 4), 'priority': priority}
+                'astar_cost': route['distance'], 'astar_score': round(route['distance'], 4),
+                'algorithm': self.ALGO_KEY, 'nodes_expanded': len(sampled), 'priority': priority}
 
     # ── Candidate generation ─────────────────────────────────────────────────
     def _get_stations(self, slat, slng, elat, elng, pad=0.05):

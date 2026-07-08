@@ -5,15 +5,17 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from .services.astar_optimizer import AStarOptimizer
 from .services.aco_optimizer import ACOOptimizer
+from .services.dijkstra_optimizer import DijkstraOptimizer
 from .services.air_quality_service import AirQualityService
 from .services.routing_service import RoutingService
 from .models import Route
 
 logger = logging.getLogger(__name__)
-_optimizer     = None
-_aco_optimizer = None
-_aqi_svc       = None
-_routing       = None
+_optimizer          = None
+_aco_optimizer      = None
+_dijkstra_optimizer = None
+_aqi_svc            = None
+_routing            = None
 
 def get_optimizer():
     global _optimizer
@@ -25,10 +27,17 @@ def get_aco_optimizer():
     if _aco_optimizer is None: _aco_optimizer = ACOOptimizer()
     return _aco_optimizer
 
+def get_dijkstra_optimizer():
+    global _dijkstra_optimizer
+    if _dijkstra_optimizer is None: _dijkstra_optimizer = DijkstraOptimizer()
+    return _dijkstra_optimizer
+
 def select_optimizer(algorithm):
     """Pick optimizer + (db_key, display_label) from the requested algorithm."""
     if algorithm == 'aco':
         return get_aco_optimizer(), 'aco', 'Ant Colony Optimization'
+    if algorithm == 'dijkstra':
+        return get_dijkstra_optimizer(), 'dijkstra', 'Dijkstra (Uniform-Cost)'
     return get_optimizer(), 'astar', 'A* Heuristic Search'
 
 def get_aqi_service():
@@ -95,6 +104,7 @@ def find_route(request):
             'duration': round(result['duration'], 2),
             'average_aqi': round(result['average_aqi'], 1),
             'astar_score': round(result.get('astar_score', 0), 4),
+            'nodes_expanded': result.get('nodes_expanded', 0),
             'geometry': result['geometry'],
             'aqi_data': result.get('aqi_data', []),
             'optimal_path_indices': result.get('optimal_path_indices', []),
@@ -128,6 +138,8 @@ def compare_routes(request):
                 'duration': round(r['duration'], 2),
                 'average_aqi': round(r['average_aqi'], 1),
                 'astar_score': round(r.get('astar_score', 0), 4),
+                'nodes_expanded': r.get('nodes_expanded', 0),
+                'geometry': r.get('geometry'),
             } if r else None
         return JsonResponse({'success': True, 'algorithm': algo_label, 'comparison': comparison})
     except Exception as e:

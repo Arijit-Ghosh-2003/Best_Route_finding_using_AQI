@@ -15,14 +15,15 @@ decent path it finds; the min/max bounds keep exploration alive so the colony
 reliably reaches the true optimum on these small route graphs.
 
 Because ACOOptimizer subclasses AStarOptimizer and overrides `astar()`,
-`find_optimal_route`, `compare_routes` and `_score_route_with_astar` all
-work unchanged and simply consume ACO's result.
+`find_optimal_route`, `compare_routes` and `_score_route` all work unchanged
+and simply consume ACO's result.
 """
 import random
 from .astar_optimizer import AStarOptimizer
 
 
 class ACOOptimizer(AStarOptimizer):
+    ALGO_KEY = 'aco'
     # ── ACO / MMAS hyper-parameters ─────────────────────────────────────────
     N_ANTS         = 25     # ants released per iteration
     N_ITERATIONS   = 80     # colony generations
@@ -53,9 +54,11 @@ class ACOOptimizer(AStarOptimizer):
         tau_min = self.TAU0 / self.TAU_MIN_RATIO
 
         best_path, best_cost = None, float('inf')
+        walks = 0   # ant path-constructions performed (search-effort counter)
         for _ in range(self.N_ITERATIONS):
             iter_best_path, iter_best_cost = None, float('inf')
             for _ in range(self.N_ANTS):
+                walks += 1
                 path, cost = self._walk(graph, eta, tau, start, goal, rng)
                 if path is None:
                     continue
@@ -84,8 +87,8 @@ class ACOOptimizer(AStarOptimizer):
                     tau[i][j] = min(tau_max, max(tau_min, tau[i][j]))
 
         if best_path is None:
-            return [start, goal], float('inf')
-        return best_path, best_cost
+            return [start, goal], float('inf'), walks
+        return best_path, best_cost, walks
 
     def _walk(self, graph, eta, tau, start, goal, rng):
         """One ant builds a start→goal path via pheromone-biased roulette choice."""

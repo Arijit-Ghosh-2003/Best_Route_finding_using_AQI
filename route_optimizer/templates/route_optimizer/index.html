@@ -146,6 +146,7 @@ select:focus{outline:none;border-color:var(--primary)}
       <div class="sec">Search Algorithm</div>
       <select id="alg">
         <option value="astar">⭐ A* Heuristic Search</option>
+        <option value="dijkstra">🧭 Dijkstra (Uniform-Cost)</option>
         <option value="aco">🐜 Ant Colony Optimization</option>
       </select>
     </div>
@@ -182,9 +183,14 @@ select:focus{outline:none;border-color:var(--primary)}
       <div class="rr"><span>Distance</span><span class="rv" id="rd">—</span></div>
       <div class="rr"><span>Duration</span><span class="rv" id="rdu">—</span></div>
       <div class="rr"><span>Avg AQI</span><span id="ra"><span class="pill g">—</span></span></div>
-      <div class="rr"><span>A* Score</span><span class="rv" id="rs">—</span></div>
+      <div class="rr"><span>Score</span><span class="rv" id="rs">—</span></div>
+      <div class="rr"><span>Algorithm</span><span class="rv" id="ral">—</span></div>
+      <div class="rr"><span>Nodes Expanded</span><span class="rv" id="rn">—</span></div>
       <div class="rr"><span>Priority</span><span class="rv" id="rp">—</span></div>
     </div>
+
+    <!-- Compare All colour legend / table -->
+    <div id="cmp" style="display:none;background:#fff;border:1px solid var(--border);border-radius:12px;padding:.75rem"></div>
 
     <!-- Legend -->
     <div>
@@ -214,7 +220,11 @@ const map = L.map('map').setView([22.5937, 78.9629], 5);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   {attribution:'© OpenStreetMap', maxZoom:19}).addTo(map);
 
-let sm=null, em=null, rl=null, aqiLayers=[];
+let sm=null, em=null, rl=null, aqiLayers=[], compareLayers=[];
+const PRI_COLORS={shortest:'#e6194B',balanced:'#3cb44b',cleanest:'#4363d8',
+  pm25:'#f58231',pm10:'#911eb4',co:'#f032e6',o3:'#469990',so2:'#9A6324'};
+const PRI_ORDER=['shortest','balanced','cleanest','pm25','pm10','co','o3','so2'];
+const PRI_EMOJI={balanced:'🌿',shortest:'⚡',cleanest:'💨',pm25:'🔬',pm10:'🌫️',co:'☁️',o3:'🌤️',so2:'⚗️'};
 let startCoords=null, endCoords=null;
 
 // ── Marker helpers ──────────────────────────────────────────────────────────
@@ -331,15 +341,22 @@ function showResult(d){
   document.getElementById('rd').textContent=d.distance+' km';
   document.getElementById('rdu').textContent=d.duration+' min';
   document.getElementById('rs').textContent=d.astar_score;
+  document.getElementById('ral').textContent=d.algorithm;
+  document.getElementById('rn').textContent=(d.nodes_expanded ?? '—')+' nodes';
   document.getElementById('rp').textContent=d.priority;
   document.getElementById('ra').innerHTML=
     `<span class="pill ${aqiClass(d.average_aqi)}">${d.average_aqi}</span>`;
 }
-function drawRoute(d){
-  if(rl) map.removeLayer(rl);
+function clearMapRoutes(){
+  if(rl){ map.removeLayer(rl); rl=null; }
+  compareLayers.forEach(l=>map.removeLayer(l)); compareLayers=[];
   aqiLayers.forEach(l=>map.removeLayer(l)); aqiLayers=[];
+}
+function drawRoute(d){
+  clearMapRoutes();
+  document.getElementById('cmp').style.display='none';
   const coords = d.geometry.coordinates.map(c=>[c[1],c[0]]);
-  rl = L.polyline(coords,{color:'#01696f',weight:5,opacity:.88}).addTo(map);
+  rl = L.polyline(coords,{color:PRI_COLORS[d.priority]||'#01696f',weight:5,opacity:.9}).addTo(map);
   map.fitBounds(rl.getBounds(),{padding:[40,40]});
   (d.aqi_data||[]).forEach(pt=>{
     if(!pt||!pt.lat) return;
@@ -353,6 +370,25 @@ function drawRoute(d){
     ).addTo(map);
     aqiLayers.push(dot);
   });
+}
+// Draw every priority's route at once, each in its own colour. Overlapping
+// paths stay visible because we stack them with decreasing line weight.
+function drawComparison(comparison){
+  clearMapRoutes();
+  document.getElementById('cmp').style.display='none';
+  let bounds=[], w=8;
+  PRI_ORDER.forEach(k=>{
+    const v=comparison[k];
+    if(!v || !v.geometry || !v.geometry.coordinates) return;
+    const coords=v.geometry.coordinates.map(c=>[c[1],c[0]]);
+    const line=L.polyline(coords,{color:PRI_COLORS[k]||'#01696f',weight:w,opacity:.75})
+      .addTo(map)
+      .bindTooltip(`${PRI_EMOJI[k]||''} ${k}: ${v.distance} km · AQI ${v.average_aqi}`,{sticky:true});
+    compareLayers.push(line);
+    bounds=bounds.concat(coords);
+    w=Math.max(3, w-0.7);
+  });
+  if(bounds.length) map.fitBounds(bounds,{padding:[40,40]});
 }
 function csrfToken(){
   let v=null;
@@ -407,32 +443,39 @@ async function compareAll(){
     });
     const d = await r.json();
     if(!d.success){ showErr(d.error||'Compare failed.'); return; }
-    let html=`<b style="font-size:.85rem">${d.algorithm} — Route Comparison</b>
-      <table style="width:100%;border-collapse:collapse;font-size:.8rem;margin-top:.6rem">
-      <tr style="background:#f0eeec">
-        <th style="padding:6px 5px;text-align:left">Priority</th>
-        <th style="padding:6px 5px">Dist(km)</th>
-        <th style="padding:6px 5px">Duration</th>
-        <th style="padding:6px 5px">AQI</th>
-        <th style="padding:6px 5px">Score</th>
-      </tr>`;
-    for(const[k,v] of Object.entries(d.comparison)){
-      if(!v) continue;
-      const emoji={balanced:'🌿',shortest:'⚡',cleanest:'💨',pm25:'🔬',pm10:'🌫️',co:'☁️',o3:'🌤️',so2:'⚗️'}[k]||'';
-      html+=`<tr style="border-top:1px solid #e8e6e3">
-        <td style="padding:5px;font-weight:600">${emoji} ${k}</td>
-        <td style="text-align:center;padding:5px">${v.distance}</td>
-        <td style="text-align:center;padding:5px">${v.duration} min</td>
-        <td style="text-align:center;padding:5px">
-          <span class="pill ${aqiClass(v.average_aqi)}" style="padding:2px 7px">${v.average_aqi}</span></td>
-        <td style="text-align:center;padding:5px">${v.astar_score}</td>
-      </tr>`;
-    }
-    html+='</table>';
-    L.popup({maxWidth:460}).setLatLng(map.getCenter())
-      .setContent(html).openOn(map);
+    document.getElementById('result').classList.remove('on');
+    drawComparison(d.comparison);
+    renderCompareTable(d);
   } catch(e){ showErr('Error: '+e.message); }
   finally{ showLoader(false); }
+}
+
+// Colour-coded legend + stats table, shown in the sidebar so the map stays clear.
+function renderCompareTable(d){
+  let html=`<div class="sec" style="margin:0 0 .45rem">${d.algorithm} — Compare All</div>
+    <table style="width:100%;border-collapse:collapse;font-size:.78rem">
+    <tr style="background:#f0eeec">
+      <th style="padding:5px;text-align:left">Route</th>
+      <th style="padding:5px">Dist</th>
+      <th style="padding:5px">AQI</th>
+      <th style="padding:5px">Score</th>
+    </tr>`;
+  for(const k of PRI_ORDER){
+    const v=d.comparison[k];
+    if(!v) continue;
+    const color=PRI_COLORS[k]||'#01696f';
+    html+=`<tr style="border-top:1px solid #e8e6e3">
+      <td style="padding:5px;font-weight:600">
+        <span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${color};margin-right:6px;vertical-align:middle"></span>${PRI_EMOJI[k]||''} ${k}</td>
+      <td style="text-align:center;padding:5px">${v.distance}</td>
+      <td style="text-align:center;padding:5px">
+        <span class="pill ${aqiClass(v.average_aqi)}" style="padding:2px 6px">${v.average_aqi}</span></td>
+      <td style="text-align:center;padding:5px">${v.astar_score}</td>
+    </tr>`;
+  }
+  html+='</table>';
+  const c=document.getElementById('cmp');
+  c.innerHTML=html; c.style.display='block';
 }
 </script>
 </body>
